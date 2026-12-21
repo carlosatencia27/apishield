@@ -1,5 +1,7 @@
 # APIShield
 
+[![CI](https://github.com/carlosatencia27/apishield/actions/workflows/ci.yml/badge.svg)](https://github.com/carlosatencia27/apishield/actions/workflows/ci.yml)
+
 **Gateway de seguridad para APIs que hace cumplir el contrato OpenAPI, y fuzzer que genera sus pruebas a partir de ese
 mismo contrato.** Laboratorio con la tienda en línea de **Acme Andina** (empresa ficticia) y datos sintéticos.
 
