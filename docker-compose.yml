@@ -1,0 +1,107 @@
+name: apishield
+# Un solo comando:  docker compose up --build -d --wait db target gateway api web  y luego  docker compose run --rm lab
+#   Panel:   http://localhost:8084
+#   Gateway: http://localhost:9084  (delante de la API vulnerable de prueba, que NO se publica)
+# Tokens de analista:  docker compose exec api cat /run/lab-secrets/analysts
+x-app: &app
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  volumes:
+    - labsecrets:/run/lab-secrets
+  networks: [lab]
+
+services:
+  secrets:
+    <<: *app
+    command: ["python", "-m", "apishield_api.init_secrets", "/run/lab-secrets"]
+    healthcheck: { disable: true }
+    restart: "no"
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: apishield
+      POSTGRES_USER: apishield
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-solo-para-uso-local}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    networks: [lab]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apishield -d apishield"]
+      interval: 5s
+      retries: 10
+
+  # La API de la tienda, vulnerable a propósito. Solo es accesible dentro de la red del laboratorio.
+  target:
+    <<: *app
+    command: ["uvicorn", "app:create_target", "--factory", "--app-dir", "/srv/demo/target", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      TARGET_USERS_FILE: /run/lab-secrets/target_users
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 10
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  gateway:
+    <<: *app
+    command: ["uvicorn", "apishield_api.gateway_app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://apishield:${POSTGRES_PASSWORD:-solo-para-uso-local}@db:5432/apishield
+      APISHIELD_UPSTREAM: http://target:8000
+      # Solo el generador de tráfico del laboratorio puede indicar la IP del cliente (X-Forwarded-For)
+      APISHIELD_TRUSTED_PROXIES: 172.30.84.50
+    ports:
+      - "127.0.0.1:9084:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 10
+    depends_on:
+      db: { condition: service_healthy }
+      target: { condition: service_healthy }
+
+  api:
+    <<: *app
+    environment:
+      DATABASE_URL: postgresql+psycopg://apishield:${POSTGRES_PASSWORD:-solo-para-uso-local}@db:5432/apishield
+      APISHIELD_INGEST_TOKEN_FILE: /run/lab-secrets/ingest
+      APISHIELD_ANALYSTS_FILE: /run/lab-secrets/analysts
+    depends_on:
+      db: { condition: service_healthy }
+      secrets: { condition: service_completed_successfully }
+
+  # Tráfico normal + ataques (con y sin gateway) y el fuzzer; sube los resultados al panel y termina.
+  lab:
+    <<: *app
+    command: ["apishield", "lab", "--api", "http://api:8000", "--gateway", "http://gateway:8000", "--target", "http://target:8000"]
+    environment:
+      APISHIELD_INGEST_TOKEN_FILE: /run/lab-secrets/ingest
+      APISHIELD_LAB_USERS_FILE: /run/lab-secrets/target_users
+    networks:
+      lab: { ipv4_address: 172.30.84.50 }
+    healthcheck: { disable: true }
+    restart: "no"
+    depends_on:
+      api: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8084:8080"
+    networks: [lab]
+    depends_on:
+      api: { condition: service_healthy }
+
+networks:
+  lab:
+    ipam:
+      config:
+        - subnet: 172.30.84.0/24
+
+volumes:
+  dbdata:
+  labsecrets:

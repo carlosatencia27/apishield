@@ -1,0 +1,9 @@
+# Política del gateway (las opciones están explicadas en src/apishield/gateway.py, clase Policy).
+rate_limit: 120        # peticiones por cliente…
+rate_window_s: 10      # …cada 10 segundos
+max_body_bytes: 65536
+login_failures: 5      # 5 logins fallidos…
+login_window_s: 300    # …en 5 minutos bloquean al cliente…
+block_minutes: 15      # …durante 15 minutos
+identity_cache_s: 30
+trusted_proxies: []    # IP desde las que se acepta X-Forwarded-For (el compose agrega la del generador de tráfico)

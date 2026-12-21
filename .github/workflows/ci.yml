@@ -1,0 +1,65 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { python: ["3.11", "3.12", "3.13"] }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: pip install -e ".[api,dev]"
+      - name: Métricas TP/FP (falla si el fuzzer se equivoca o el gateway deja pasar un ataque o bloquea a un cliente)
+        run: apishield metrics > metrics.json && cat metrics.json
+      - run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
+  compose:
+    # Todo junto: Postgres + API vulnerable + gateway + panel + laboratorio de tráfico y fuzzing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker compose up --build -d --wait db target gateway api web
+      - name: Laboratorio (falla si algo no da lo esperado)
+        run: docker compose run --rm lab
+      - name: El panel muestra lo que hizo el gateway
+        run: |
+          sleep 3
+          curl -sf -o summary.json http://127.0.0.1:8084/api/summary
+          python3 - <<'PY'
+          import json
+          s = json.load(open("summary.json"))
+          after, before = s["latest_runs"]["traffic:con gateway"]["report"], s["latest_runs"]["traffic:sin gateway"]["report"]
+          assert after["attacks_succeeded"] == 0 and after["legit_blocked"] == 0 and after["sensitive_leaks"] == 0, after
+          assert before["attacks_succeeded"] > 0, before
+          assert s["by_rule"].get("bola", 0) > 0 and s["by_rule"].get("bruteforce", 0) >= 1 and s["active_blocks"] >= 1, s
+          print("OK:", s["requests"], "peticiones,", s["by_decision"], "bloqueos activos:", s["active_blocks"])
+          PY
+      - name: La API vulnerable no queda publicada
+        run: "! curl -s --max-time 3 http://127.0.0.1:8000/health"
+      - if: always()
+        run: docker compose logs --no-color gateway api lab | tail -60
+      - if: always()
+        run: docker compose down -v
+
+  security:
+    # Secretos (Gitleaks), código (Semgrep) y dependencias/configuración (Trivy), con las imágenes fijadas de SecureFlow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: bash scripts/security-scan.sh .

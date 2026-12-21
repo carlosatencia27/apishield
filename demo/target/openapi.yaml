@@ -1,0 +1,182 @@
+# Contrato de la API de la tienda de Acme Andina: cómo DEBERÍA comportarse.
+# El gateway lo hace cumplir y el fuzzer lo usa para generar sus pruebas.
+openapi: 3.1.0
+info:
+  title: Tienda Acme Andina
+  version: 1.0.0
+security:
+  - bearer: []
+x-apishield:
+  identity: { path: /me, id_field: id, role_field: role, admin_role: admin }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string }
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        customer_id: { type: integer }
+        total: { type: integer }
+        status: { type: string }
+    Invoice:
+      type: object
+      properties:
+        id: { type: integer }
+        customer_id: { type: integer }
+        amount: { type: integer }
+    Product:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        price: { type: integer }
+    Address:
+      type: object
+      properties:
+        city: { type: string, maxLength: 60 }
+        street: { type: string, maxLength: 120 }
+      required: [city, street]
+      additionalProperties: false
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 999999999 }
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        "200": { description: ok }
+  /login:
+    post:
+      security: []
+      x-apishield: { kind: login }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string, minLength: 1, maxLength: 64 }
+                password: { type: string, minLength: 1, maxLength: 128 }
+              required: [username, password]
+              additionalProperties: false
+      responses:
+        "200":
+          description: token
+          content:
+            application/json:
+              schema: { type: object, properties: { token: { type: string } } }
+        "401": { description: credenciales inválidas }
+  /me:
+    get:
+      responses:
+        "200":
+          description: perfil
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+  /users/me:
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                email: { type: string, format: email, maxLength: 120 }
+              minProperties: 1
+              additionalProperties: false
+      responses:
+        "200":
+          description: perfil actualizado
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+  /users/me/address:
+    put:
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Address" } } }
+      responses:
+        "200":
+          description: dirección
+          content: { application/json: { schema: { $ref: "#/components/schemas/Address" } } }
+  /users/{id}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: usuario
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+  /orders:
+    get:
+      x-apishield: { owner_field: customer_id }
+      responses:
+        "200":
+          description: pedidos propios
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Order" } } } }
+  /orders/{id}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      x-apishield: { owner_field: customer_id }
+      responses:
+        "200":
+          description: pedido
+          content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } }
+  /invoices:
+    get:
+      x-apishield: { owner_field: customer_id }
+      responses:
+        "200":
+          description: facturas propias
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invoice" } } } }
+  /invoices/{id}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      x-apishield: { owner_field: customer_id }
+      responses:
+        "200":
+          description: factura
+          content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } }
+  /products:
+    get:
+      security: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
+      responses:
+        "200":
+          description: catálogo
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Product" } } } }
+  /products/search:
+    get:
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 50 } }
+      responses:
+        "200":
+          description: resultados
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Product" } } } }
+  /admin/reports:
+    get:
+      x-apishield: { role: admin }
+      responses:
+        "200":
+          description: reporte de ventas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sales_total: { type: integer }
+                  customers: { type: integer }

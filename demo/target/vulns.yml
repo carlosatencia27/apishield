@@ -1,0 +1,11 @@
+# Verdad del laboratorio: las fallas que tiene a propósito la API de prueba (demo/target/app.py).
+# Las métricas comparan lo que encuentra el fuzzer contra esta lista: lo que esté aquí y no aparezca es un falso
+# negativo; lo que aparezca y no esté aquí es un falso positivo.
+vulnerable:
+  - { category: bola, method: GET, path: "/orders/{id}" }
+  - { category: mass_assignment, method: PATCH, path: /users/me }
+  - { category: exposicion, method: GET, path: "/users/{id}" }
+  - { category: fuerza_bruta, method: POST, path: /login }
+  - { category: entrada, method: GET, path: /products }
+  - { category: funcion, method: GET, path: /admin/reports }
+  - { category: auth, method: GET, path: /admin/reports }
