@@ -35,6 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: docker compose up --build -d --wait db target gateway api web
+      - name: Varios servicios que arrancan a la vez no chocan al crear las tablas
+        run: docker compose exec -T api python - < scripts/startup_race.py
       - name: Laboratorio (falla si algo no da lo esperado)
         run: docker compose run --rm lab
       - name: El panel muestra lo que hizo el gateway

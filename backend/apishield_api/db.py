@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String, create_engine
+from sqlalchemy import JSON, DateTime, Float, Integer, String, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -70,5 +70,9 @@ class Audit(Base):
 def make_session_factory(url: str | None = None):
     url = url or os.environ.get("DATABASE_URL") or "sqlite:///apishield.db"
     engine = create_engine(url, pool_pre_ping=True)
-    Base.metadata.create_all(engine)
+    with engine.begin() as c:
+        if engine.dialect.name == "postgresql":
+            # Dos servicios arrancan a la vez con la misma base de datos: el candado evita que choquen al crear las tablas
+            c.execute(text("SELECT pg_advisory_xact_lock(7316)"))
+        Base.metadata.create_all(c)
     return sessionmaker(engine, expire_on_commit=False)
