@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/carlosatencia27/apishield/actions/workflows/ci.yml/badge.svg)](https://github.com/carlosatencia27/apishield/actions/workflows/ci.yml)
 
+> **In English:** an API security gateway that enforces an OpenAPI contract, plus a fuzzer that generates its tests from that same contract. The lab sends identical traffic with and without the gateway to compare results. Python, PostgreSQL, TypeScript and Docker, with synthetic data.
+
 **Gateway de seguridad para APIs que hace cumplir el contrato OpenAPI, y fuzzer que genera sus pruebas a partir de ese
 mismo contrato.** Laboratorio con la tienda en línea de **Acme Andina** (empresa ficticia) y datos sintéticos.
 
